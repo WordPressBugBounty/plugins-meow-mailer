@@ -5,7 +5,7 @@ Donate link: https://www.patreon.com/meowapps
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 0.3.4
+Stable tag: 0.3.5
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -45,7 +45,7 @@ That is Meow Mailer, and all of this is free:
 
 = Supported providers =
 
-Generic SMTP, Mailgun, Brevo, SendGrid, Amazon SES, Postmark, SMTP2GO, Mailjet, Resend, MailerSend, Maileroo, Gmail / Google Workspace (OAuth 2.0), Microsoft 365 / Outlook (OAuth 2.0), Microsoft 365 App-only (Entra app registration, certificate or client secret), Zoho Mail (OAuth 2.0), and ZeptoMail / Zoho CPaaS (API).
+Generic SMTP, Mailgun, Brevo, SendGrid, Amazon SES, Postmark, SMTP2GO, Mailjet, Resend, Emailit, MailerSend, Maileroo, Gmail / Google Workspace (OAuth 2.0), Microsoft 365 / Outlook (OAuth 2.0), Microsoft 365 App-only (Entra app registration, certificate or client secret), Zoho Mail (OAuth 2.0), and ZeptoMail / Zoho CPaaS (API).
 
 = About Meow Apps =
 
@@ -66,7 +66,7 @@ Meow Mailer contacts an external service only after you choose and configure an 
 
 When you pick a provider, your outgoing email (recipients, subject, body, headers and attachments) and the credentials you entered are sent to that provider so it can be delivered, and only when your site actually sends an email. For Gmail, Microsoft 365 and Zoho Mail, Meow Mailer also contacts their OAuth servers when you connect and refresh your account. Nothing else is ever sent.
 
-You choose a single provider. Generic SMTP talks only to the server you configure. For the others, please review their terms and privacy policy: Mailgun ([terms](https://www.mailgun.com/legal/terms/), [privacy](https://www.mailgun.com/legal/privacy-policy/)), Brevo ([terms](https://www.brevo.com/legal/termsofuse/), [privacy](https://www.brevo.com/legal/privacypolicy/)), SendGrid ([terms](https://www.twilio.com/en-us/legal/tos), [privacy](https://www.twilio.com/en-us/legal/privacy)), Amazon SES ([terms](https://aws.amazon.com/service-terms/), [privacy](https://aws.amazon.com/privacy/)), Postmark ([terms](https://postmarkapp.com/terms-of-service), [privacy](https://postmarkapp.com/privacy-policy)), SMTP2GO ([terms](https://www.smtp2go.com/terms/), [privacy](https://www.smtp2go.com/privacy/)), Mailjet ([terms](https://www.mailjet.com/legal/terms/), [privacy](https://www.mailjet.com/legal/privacy-policy/)), Resend ([terms](https://resend.com/legal/terms-of-service), [privacy](https://resend.com/legal/privacy-policy)), MailerSend ([terms and privacy](https://www.mailersend.com/legal)), Maileroo ([terms](https://maileroo.com/terms-conditions), [privacy](https://maileroo.com/privacy-policy)), Gmail ([terms](https://policies.google.com/terms), [privacy](https://policies.google.com/privacy)), Microsoft 365 ([terms](https://www.microsoft.com/en-us/servicesagreement), [privacy](https://privacy.microsoft.com/en-us/privacystatement)), Zoho Mail ([terms](https://www.zoho.com/terms.html), [privacy](https://www.zoho.com/privacy.html)), and ZeptoMail / Zoho CPaaS ([terms](https://www.zoho.com/zeptomail/terms.html), [privacy](https://www.zoho.com/privacy.html)).
+You choose a single provider. Generic SMTP talks only to the server you configure. For the others, please review their terms and privacy policy: Mailgun ([terms](https://www.mailgun.com/legal/terms/), [privacy](https://www.mailgun.com/legal/privacy-policy/)), Brevo ([terms](https://www.brevo.com/legal/termsofuse/), [privacy](https://www.brevo.com/legal/privacypolicy/)), SendGrid ([terms](https://www.twilio.com/en-us/legal/tos), [privacy](https://www.twilio.com/en-us/legal/privacy)), Amazon SES ([terms](https://aws.amazon.com/service-terms/), [privacy](https://aws.amazon.com/privacy/)), Postmark ([terms](https://postmarkapp.com/terms-of-service), [privacy](https://postmarkapp.com/privacy-policy)), SMTP2GO ([terms](https://www.smtp2go.com/terms/), [privacy](https://www.smtp2go.com/privacy/)), Mailjet ([terms](https://www.mailjet.com/legal/terms/), [privacy](https://www.mailjet.com/legal/privacy-policy/)), Resend ([terms](https://resend.com/legal/terms-of-service), [privacy](https://resend.com/legal/privacy-policy)), Emailit ([terms](https://emailit.com/terms-of-service/), [privacy](https://emailit.com/privacy-policy/)), MailerSend ([terms and privacy](https://www.mailersend.com/legal)), Maileroo ([terms](https://maileroo.com/terms-conditions), [privacy](https://maileroo.com/privacy-policy)), Gmail ([terms](https://policies.google.com/terms), [privacy](https://policies.google.com/privacy)), Microsoft 365 ([terms](https://www.microsoft.com/en-us/servicesagreement), [privacy](https://privacy.microsoft.com/en-us/privacystatement)), Zoho Mail ([terms](https://www.zoho.com/terms.html), [privacy](https://www.zoho.com/privacy.html)), and ZeptoMail / Zoho CPaaS ([terms](https://www.zoho.com/zeptomail/terms.html), [privacy](https://www.zoho.com/privacy.html)).
 
 == Frequently Asked Questions ==
 
@@ -136,6 +136,10 @@ If you would rather nobody signs in, for example when you build a site for a cli
 Meow Mailer is open source. The full source, including the React code used to build the admin interface, lives [on GitHub](https://github.com/jordymeow/meow-mailer).
 
 == Changelog ==
+
+= 0.3.5 (2026/11/10) =
+* Add: Emailit as a mail provider, sending through its API.
+* Update: Admin screens now load their styles faster.
 
 = 0.3.4 (2026/11/01) =
 * Add: Optional Backup From address so the fallback mailer can send from its own authenticated address and keep the original sender as Reply-To.
