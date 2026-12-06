@@ -39,7 +39,33 @@ class Meow_MWMAIL_Mailers_Mailersend extends Meow_MWMAIL_Mailers_Base {
       }, $files );
     }
 
-    $result = $this->http_post( 'https://api.mailersend.com/v1/email', [
+    // Custom headers, List-Unsubscribe included, need a Professional plan. Lower plans
+    // get a 422, and the mailer module then sends again without them.
+    $result = $this->post_email( $api_key, $payload + $this->header_fields( $email ) );
+    return is_wp_error( $result ) ? $result : true;
+  }
+
+  /**
+   * MailerSend takes List-Unsubscribe as its own field, holding one address (the URL
+   * when there is one, since that is what Gmail and Yahoo ask for), and sets
+   * List-Unsubscribe-Post itself.
+   */
+  private function header_fields( $email ) {
+    $fields = [];
+    foreach ( $this->extra_headers( $email ) as $name => $value ) {
+      if ( strcasecmp( $name, 'List-Unsubscribe' ) === 0 ) {
+        if ( preg_match( '/(https:\/\/[^\s<>,]+)/i', $value, $m ) || preg_match( '/(mailto:[^\s<>,]+)/i', $value, $m ) ) {
+          $fields['list_unsubscribe'] = $m[1];
+        }
+      } elseif ( strcasecmp( $name, 'List-Unsubscribe-Post' ) !== 0 ) {
+        $fields['headers'][] = [ 'name' => $name, 'value' => $value ];
+      }
+    }
+    return $fields;
+  }
+
+  private function post_email( $api_key, $payload ) {
+    return $this->http_post( 'https://api.mailersend.com/v1/email', [
       'timeout' => 30,
       'headers' => [
         'Authorization' => 'Bearer ' . $api_key,
@@ -48,7 +74,5 @@ class Meow_MWMAIL_Mailers_Mailersend extends Meow_MWMAIL_Mailers_Base {
       ],
       'body'    => wp_json_encode( $payload ),
     ] );
-
-    return is_wp_error( $result ) ? $result : true;
   }
 }

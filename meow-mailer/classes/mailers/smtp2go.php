@@ -11,7 +11,7 @@ class Meow_MWMAIL_Mailers_Smtp2go extends Meow_MWMAIL_Mailers_Base {
     }
 
     $payload = [
-      'sender'  => $email['from_name'] ? sprintf( '%s <%s>', $email['from_name'], $email['from_email'] ) : $email['from_email'],
+      'sender'  => Meow_MWMAIL_Modules_Mailer::format_address( $email['from_email'], $email['from_name'] ),
       'to'      => array_values( $email['to'] ),
       'subject' => $email['subject'],
     ];
@@ -36,6 +36,10 @@ class Meow_MWMAIL_Mailers_Smtp2go extends Meow_MWMAIL_Mailers_Base {
       }, $files );
     }
 
+    foreach ( $this->extra_headers( $email ) as $name => $value ) {
+      $payload['custom_headers'][] = [ 'header' => $name, 'value' => $value ];
+    }
+
     $result = $this->http_post( 'https://api.smtp2go.com/v3/email/send', [
       'timeout' => 30,
       'headers' => [
@@ -46,6 +50,15 @@ class Meow_MWMAIL_Mailers_Smtp2go extends Meow_MWMAIL_Mailers_Base {
       'body'    => wp_json_encode( $payload ),
     ] );
 
-    return is_wp_error( $result ) ? $result : true;
+    if ( is_wp_error( $result ) ) {
+      return $result;
+    }
+    // SMTP2GO can answer 200 and still refuse every recipient, reported in the body.
+    $data = is_array( $result['data'] ?? null ) ? $result['data'] : [];
+    if ( isset( $data['succeeded'] ) && (int) $data['succeeded'] === 0 ) {
+      $reasons = implode( ' ', array_map( 'strval', (array) ( $data['failures'] ?? [] ) ) );
+      return new WP_Error( 'mwmail_smtp2go_refused', trim( __( 'SMTP2GO accepted the request but sent to no recipient.', 'meow-mailer' ) . ' ' . $reasons ) );
+    }
+    return true;
   }
 }

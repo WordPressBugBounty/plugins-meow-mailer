@@ -11,7 +11,7 @@ class Meow_MWMAIL_Mailers_Resend extends Meow_MWMAIL_Mailers_Base {
     }
 
     $payload = [
-      'from'    => $email['from_name'] ? sprintf( '%s <%s>', $email['from_name'], $email['from_email'] ) : $email['from_email'],
+      'from'    => Meow_MWMAIL_Modules_Mailer::format_address( $email['from_email'], $email['from_name'] ),
       'to'      => array_values( $email['to'] ),
       'subject' => $email['subject'],
     ];
@@ -34,6 +34,11 @@ class Meow_MWMAIL_Mailers_Resend extends Meow_MWMAIL_Mailers_Base {
       $payload['attachments'] = array_map( function ( $f ) {
         return [ 'filename' => $f['filename'], 'content' => $f['content'] ];
       }, $files );
+    }
+
+    $headers = $this->extra_headers( $email );
+    if ( $headers ) {
+      $payload['headers'] = (object) $headers;
     }
 
     $result = $this->http_post( 'https://api.resend.com/emails', [

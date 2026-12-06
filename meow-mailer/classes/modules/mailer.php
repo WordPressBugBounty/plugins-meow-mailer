@@ -9,6 +9,9 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
  */
 class Meow_MWMAIL_Modules_Mailer {
 
+  /** When this request last called a provider, for the Sending Speed setting. */
+  private $last_send_at = 0.0;
+
   private $core = null;
   private $queue = [];           // emails deferred for background sending
   private $shutdown_hooked = false;
@@ -119,9 +122,11 @@ class Meow_MWMAIL_Modules_Mailer {
     // the actual network send on shutdown (after the response is flushed). Offline
     // just logs (no network), so there's nothing to defer. We never defer messages
     // with attachments: the caller may delete temp files once wp_mail() returns,
-    // and they'd be gone by shutdown.
+    // and they'd be gone by shutdown. Nor in WP-CLI or cron: no visitor is waiting
+    // there, and a long run could outlive the stale Pending sweep.
     if ( $this->core->get_option( 'send_in_background', false )
       && $active_provider !== 'offline'
+      && ! wp_doing_cron() && ! ( defined( 'WP_CLI' ) && WP_CLI )
       && empty( $email['attachments'] ) && empty( $email['embeds'] )
       && ! $this->has_extra_paths( $email ) ) {
       $this->enqueue( $email );
@@ -190,8 +195,16 @@ class Meow_MWMAIL_Modules_Mailer {
           'provider'   => $attempt['provider'],
           'email_from' => $this->format_from( $attempt['email'] ?? $item['email'] ),
         ] );
+      } elseif ( $status === 'failed' && $this->core->get_option( 'logs_enabled', true ) && $this->skips_logging( $item['email'] ) ) {
+        // A newsletter was not logged as Pending, but its failure still belongs there.
+        $this->log_email( $attempt['email'] ?? $item['email'], 'failed', $error, $attempt['provider'], (bool) $this->core->get_option( 'log_body', true ) );
       }
-      $this->fire_mail_action( $result, $item['email'] );
+      // A listener that throws must not cost the emails still waiting behind this one.
+      try {
+        $this->fire_mail_action( $result, $item['email'] );
+      } catch ( Throwable $e ) {
+        $this->core->log( 'A wp_mail listener failed during Background Send: ' . $e->getMessage() );
+      }
     }
     $this->queue = [];
   }
@@ -409,6 +422,37 @@ class Meow_MWMAIL_Modules_Mailer {
     return $file;
   }
 
+  /**
+   * One send, paced by the Sending Speed setting, and tried once more when the
+   * provider answers that it is going too fast (HTTP 429).
+   */
+  private function attempt( $mailer, $email ) {
+    $this->pace();
+    $result = $mailer->send( $email );
+    if ( is_wp_error( $result ) && $result->get_error_code() === 'mwmail_http_429' ) {
+      sleep( 1 );
+      $this->pace();
+      $result = $mailer->send( $email );
+    }
+    return $result;
+  }
+
+  /**
+   * Wait just long enough to stay under the Sending Speed setting. Counted within
+   * this request, which is where bulk sending happens (a newsletter batch runs in
+   * one long request); two requests sending at the same moment are not coordinated.
+   */
+  private function pace() {
+    $rate = (int) $this->core->get_option( 'max_per_second', 0 );
+    if ( $rate > 0 && $this->last_send_at > 0 ) {
+      $wait = ( 1 / $rate ) - ( microtime( true ) - $this->last_send_at );
+      if ( $wait > 0 ) {
+        usleep( (int) ( $wait * 1000000 ) );
+      }
+    }
+    $this->last_send_at = microtime( true );
+  }
+
   private function send_with_provider( $provider_key, $email ) {
     $class = 'Meow_MWMAIL_Mailers_' . ucfirst( $provider_key );
     if ( ! class_exists( $class ) ) {
@@ -430,13 +474,48 @@ class Meow_MWMAIL_Modules_Mailer {
     try {
       $credentials = $this->core->get_provider_options( $provider_key );
       $mailer      = new $class( $this->core, $credentials );
-      return $mailer->send( $email );
+      $result      = $this->attempt( $mailer, $email );
+      // Custom headers used to be dropped, so they could never cost an email. If a
+      // provider now refuses one that carried some (an odd header from another
+      // plugin, a plan that does not allow them), it goes once more without them:
+      // at worst, the email leaves exactly as it did before.
+      if ( is_wp_error( $result ) && ! empty( $email['custom_headers'] )
+        && in_array( $result->get_error_code(), [ 'mwmail_http_400', 'mwmail_http_422' ], true ) ) {
+        $retry = $this->attempt( $mailer, array_merge( $email, [ 'custom_headers' => [] ] ) );
+        if ( is_wp_error( $retry ) ) {
+          return $result;
+        }
+        $this->core->log( sprintf( '%s refused the custom headers, sent without them: %s', $provider_key, $result->get_error_message() ) );
+        return $retry;
+      }
+      return $result;
     } catch ( Throwable $e ) {
       return new WP_Error( 'mwmail_send_failed', $e->getMessage() );
     }
   }
 
+  /**
+   * Whether this email stays out of the log because it is a newsletter, recognised by
+   * its List-Unsubscribe header, which every bulk sender sets. A campaign is thousands
+   * of near-identical rows that bury the emails worth looking at, so with Log
+   * Newsletters off, only the ones that fail are kept.
+   */
+  private function skips_logging( $email ) {
+    if ( $this->core->get_option( 'log_newsletters', true ) ) {
+      return false;
+    }
+    foreach ( array_keys( (array) ( $email['custom_headers'] ?? [] ) ) as $name ) {
+      if ( strcasecmp( (string) $name, 'List-Unsubscribe' ) === 0 ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   private function log_email( $email, $status, $error, $provider, $store_body ) {
+    if ( in_array( $status, [ 'sent', 'pending' ], true ) && $this->skips_logging( $email ) ) {
+      return null;
+    }
     try {
       return $this->core->logs->insert( [
         'created'     => current_time( 'mysql' ),
@@ -568,10 +647,107 @@ class Meow_MWMAIL_Modules_Mailer {
   }
 
   private function format_from( $email ) {
-    if ( ! empty( $email['from_name'] ) ) {
-      return $email['from_name'] . ' <' . $email['from_email'] . '>';
+    return self::format_address( (string) $email['from_email'], (string) ( $email['from_name'] ?? '' ) );
+  }
+
+  /**
+   * Split an address list on the commas that separate addresses. A comma inside
+   * quotes or <> belongs to a name, and so does one in an unquoted name such as
+   * `Smith, John <john@site.com>`, which forms build from what visitors type: a piece
+   * without an @ is a name fragment, so it joins the next one. Core's plain
+   * explode( ',' ) turns those into broken names and bogus recipients.
+   *
+   * @return array  Each address normalized by format_address().
+   */
+  public static function split_addresses( $list, $quotes = true ) {
+    $list   = (string) $list;
+    $parts  = [];
+    $buffer = '';
+    $quoted = $angle = false;
+    $length = strlen( $list );
+    for ( $i = 0; $i < $length; $i++ ) {
+      $char = $list[ $i ];
+      if ( $char === '\\' && $quoted && $i + 1 < $length ) {
+        $buffer .= $char . $list[ ++$i ];
+        continue;
+      }
+      if ( $char === '"' && $quotes ) {
+        $quoted = ! $quoted;
+      } elseif ( ! $quoted && $char === '<' ) {
+        $angle = true;
+      } elseif ( ! $quoted && $char === '>' ) {
+        $angle = false;
+      } elseif ( $char === ',' && ! $quoted && ! $angle ) {
+        $parts[] = $buffer;
+        $buffer  = '';
+        continue;
+      }
+      $buffer .= $char;
     }
-    return (string) $email['from_email'];
+    $parts[] = $buffer;
+    // A stray quote (Pat 5" Tall) never closes, and would swallow every address after
+    // it: read the line again with quotes as plain characters.
+    if ( $quoted ) {
+      return self::split_addresses( $list, false );
+    }
+
+    $out     = [];
+    $pending = null;
+    foreach ( $parts as $part ) {
+      if ( trim( $part ) === '' ) {
+        continue;
+      }
+      // Only a "Name <email>" can carry the fragment; before a bare email it was junk.
+      if ( $pending !== null && preg_match( '/<[^<>]+>\s*$/', $part ) ) {
+        $part = $pending . ',' . $part;
+      }
+      if ( strpos( $part, '@' ) === false ) {
+        $pending = $pending === null ? $part : $pending . ',' . $part;
+        continue;
+      }
+      $pending = null;
+      list( $address, $name ) = self::parse_address( $part );
+      if ( $address !== '' ) {
+        $out[] = self::format_address( $address, $name );
+      }
+    }
+    return $out;
+  }
+
+  /**
+   * An address and its display name, from "Name <email>", "\"Name\" <email>" or a bare email.
+   *
+   * @return array  [ email, name ]
+   */
+  public static function parse_address( $address ) {
+    $address = trim( (string) $address );
+    $name    = '';
+    if ( preg_match( '/^(.*)<([^<>]+)>$/s', $address, $m ) ) {
+      $name    = trim( $m[1] );
+      $address = trim( $m[2] );
+      if ( strlen( $name ) >= 2 && $name[0] === '"' && substr( $name, -1 ) === '"' ) {
+        $name = str_replace( [ '\\"', '\\\\' ], [ '"', '\\' ], substr( $name, 1, -1 ) );
+      } else {
+        $name = trim( $name, ' "' );
+      }
+    }
+    return [ $address, $name ];
+  }
+
+  /**
+   * "Name <email>", with the name quoted when it holds a character that would
+   * otherwise break the header (a comma reads as a second address). Providers that
+   * take the header as a string pass it on as is, so it has to be valid here.
+   */
+  public static function format_address( $address, $name = '' ) {
+    $name = trim( (string) $name );
+    if ( $name === '' ) {
+      return (string) $address;
+    }
+    if ( preg_match( '/[()<>\[\]:;@\\\\,"]/', $name ) ) {
+      $name = '"' . addcslashes( $name, '"\\' ) . '"';
+    }
+    return $name . ' <' . $address . '>';
   }
 
   /**
@@ -586,10 +762,8 @@ class Meow_MWMAIL_Modules_Mailer {
     $attachments = $this->normalize_files( $atts['attachments'] ?? [] );
     $embeds      = $this->normalize_files( $atts['embeds'] ?? [] ); // inline images, since WP 6.9
 
-    if ( ! is_array( $to ) ) {
-      $to = explode( ',', $to );
-    }
-    $to = array_filter( array_map( 'trim', $to ) );
+    // Array items too: core leaves them as they are, which is how a comma name in one reached the providers unquoted.
+    $to = array_merge( [], ...array_values( array_map( [ self::class, 'split_addresses' ], (array) $to ) ) );
 
     $from_email = $from_name = $return_path = '';
     $content_type = 'text/plain';
@@ -648,22 +822,18 @@ class Meow_MWMAIL_Modules_Mailer {
     // Apply the plugin's From / Reply-To overrides.
     $options = $this->core->get_all_options();
     $force   = ! empty( $options['force_from'] );
-    if ( $force || $from_email === '' ) {
-      if ( ! empty( $options['from_email'] ) ) {
-        $from_email = $options['from_email'];
-      }
+    if ( $from_email === '' && ! empty( $options['from_email'] ) ) {
+      $from_email = $options['from_email'];
     }
-    if ( $force || $from_name === '' ) {
-      if ( ! empty( $options['from_name'] ) ) {
-        $from_name = self::fill_placeholders( $options['from_name'] );
-      }
+    if ( $from_name === '' && ! empty( $options['from_name'] ) ) {
+      $from_name = self::fill_placeholders( $options['from_name'] );
     }
     // Fall back to WordPress defaults if still empty.
     if ( $from_email === '' ) {
       $from_email = $this->default_from_email();
     }
     if ( empty( $reply_to ) && ! empty( $options['reply_to'] ) ) {
-      $reply_to[] = self::fill_placeholders( $options['reply_to'] );
+      $reply_to = self::split_addresses( self::fill_placeholders( $options['reply_to'] ) );
     }
     // A header on the message wins over the setting: it is per-email and deliberate,
     // where the setting is the site-wide default.
@@ -674,6 +844,21 @@ class Meow_MWMAIL_Modules_Mailer {
     // Allow core's wp_mail_from / wp_mail_from_name filters to keep working.
     $from_email = apply_filters( 'wp_mail_from', $from_email ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- core WordPress hook
     $from_name  = apply_filters( 'wp_mail_from_name', $from_name ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- core WordPress hook
+
+    // Matched on the From the email arrived with, so Force From cannot hide it.
+    $route = empty( $atts['provider'] ) ? $this->route_for( $from_email, $options ) : null;
+
+    // Force From has the last word, over those filters too: WooCommerce and others
+    // set their own address through wp_mail_from, which the provider may not have
+    // verified, and forcing exists precisely to stop that. A routed email is the
+    // exception: it keeps the address it was routed by.
+    $force = $force && $route === null;
+    if ( $force && ! empty( $options['from_email'] ) ) {
+      $from_email = $options['from_email'];
+    }
+    if ( $force && ! empty( $options['from_name'] ) ) {
+      $from_name = self::fill_placeholders( $options['from_name'] );
+    }
 
     return [
       'to'           => array_values( $to ),
@@ -694,7 +879,7 @@ class Meow_MWMAIL_Modules_Mailer {
       'charset'      => apply_filters( 'wp_mail_charset', $charset ), // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- core WordPress hook
       'custom_headers' => $custom_headers,
       'headers_raw'  => $header_lines,
-      'provider'     => $atts['provider'] ?? null,
+      'provider'     => $atts['provider'] ?? $route,
       // A test email names the route that delivered it, which is only known once the
       // fallback has or has not stepped in, so the mailer fills it in at send time.
       'test'         => ! empty( $atts['test'] ),
@@ -762,7 +947,7 @@ class Meow_MWMAIL_Modules_Mailer {
       list( $name, $content ) = $pair;
       $key = $map[ strtolower( $name ) ] ?? null;
       if ( $key !== null ) {
-        $out[ $key ] = array_merge( $out[ $key ], array_map( 'trim', explode( ',', $content ) ) );
+        $out[ $key ] = array_merge( $out[ $key ], self::split_addresses( $content ) );
       }
     }
     foreach ( $out as $key => $list ) {
@@ -785,15 +970,22 @@ class Meow_MWMAIL_Modules_Mailer {
     return array_filter( array_map( 'trim', $files ) );
   }
 
-  private function parse_from( $content ) {
-    $name  = '';
-    $email = $content;
-    if ( preg_match( '/(.*)<(.+)>/', $content, $matches ) ) {
-      if ( count( $matches ) === 3 ) {
-        $name  = trim( $matches[1], ' "' );
-        $email = trim( $matches[2] );
-      }
+  /**
+   * The provider an email is routed to by its From address, if any. Only while a
+   * real provider sends the rest: in Offline mode a route must not start sending.
+   */
+  private function route_for( $from_email, $options ) {
+    $route = (string) ( $options['route_provider'] ?? 'none' );
+    $main  = (string) ( $options['provider'] ?? 'none' );
+    if ( in_array( $route, [ 'none', 'offline', $main ], true ) || in_array( $main, [ 'none', 'offline' ], true ) ) {
+      return null;
     }
+    $addresses = array_map( 'strtolower', array_map( 'trim', explode( ',', (string) ( $options['route_from'] ?? '' ) ) ) );
+    return in_array( strtolower( trim( (string) $from_email ) ), $addresses, true ) ? $route : null;
+  }
+
+  private function parse_from( $content ) {
+    list( $email, $name ) = self::parse_address( $content );
     return [ 'name' => $name, 'email' => $email ];
   }
 

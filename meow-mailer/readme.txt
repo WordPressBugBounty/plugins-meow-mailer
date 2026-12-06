@@ -5,11 +5,11 @@ Donate link: https://www.patreon.com/meowapps
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 0.3.5
+Stable tag: 0.3.8
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Reliable WordPress email through the provider of your choice, with a real email log, one click resend, failure alerts and offline mode. All free.
+Reliable WordPress email through your provider, with a real email log, failure alerts and a one click import from WP Mail SMTP. All free.
 
 == Description ==
 
@@ -21,8 +21,8 @@ https://youtu.be/IYhA0Ph-sUw
 
 That is Meow Mailer, and all of this is free:
 
-* **One provider, set up once.** Pick the one you use and forget about it. No confusing multi provider routing.
-* **Import from your current SMTP plugin.** Already set up with WP Mail SMTP or Easy WP SMTP? Meow Mailer notices and copies the provider, credentials and sender over in one click, so switching never means digging out your API keys again.
+* **One provider, set up once.** Pick the one you use and forget about it. Need your newsletters on a bulk provider? One simple rule sends the emails from that address through it, no routing maze.
+* **Import from your current SMTP plugin.** Already set up with WP Mail SMTP, Easy WP SMTP or the official Mailgun plugin? Meow Mailer notices and copies the provider, credentials and sender over in one click, so switching never means digging out your API keys again.
 * **A fallback for when it breaks, free.** Name a second provider (or plain WordPress, which needs no setup) and it steps in only when the first one refuses an email. Your mail still goes out, the log tells you exactly who failed and why, and an alert lets you know your main provider needs a look.
 * **A real email log, free.** Every email in a clean table with recipient, subject, provider and status (sent, failed, offline, pending). Click any row to read the full message, see the error, and resend it. Many plugins charge for this. Here it is free.
 * **Stays out of the way.** Until you pick a provider, Meow Mailer doesn't change how your email is sent, so activating it never breaks what already works. It still logs everything WordPress sends on its own, so you get the log from the moment you activate it.
@@ -72,7 +72,11 @@ You choose a single provider. Generic SMTP talks only to the server you configur
 
 = Can I use more than one provider at a time? =
 
-Not for routing, no, and that's on purpose. One active provider keeps configuration simple and predictable, and you can switch any time in Settings. What you can do is name a second one as a fallback: it never touches your email until the main provider refuses one, so nothing is lost to a bad afternoon.
+Yes, in two simple ways. Routing sends the emails from chosen addresses through a second provider, so a newsletter address can go through a bulk provider while password resets and receipts stay on your main one. Those emails keep their own From address, even with Force From on. And a fallback never touches your email until the main provider refuses one, so nothing is lost to a bad afternoon. That's all on purpose: no rule builder, nothing to untangle later.
+
+= Can I switch from WP Mail SMTP, Easy WP SMTP or FluentSMTP? =
+
+Yes. When WP Mail SMTP, Easy WP SMTP or the official Mailgun plugin is set up on your site, Meow Mailer notices it and offers to copy the provider, credentials and sender over in one click. That works for SMTP, Mailgun, SendGrid, Brevo, Postmark, Amazon SES, SMTP2GO, Mailjet, Resend and MailerSend. For Gmail, Microsoft 365 and Zoho, the app credentials come along, but you connect the account again, since the connection itself belongs to the other plugin. FluentSMTP is not imported yet: pick the same provider in Meow Mailer and paste your API key, it takes a minute. Your old email log stays in the old plugin.
 
 = What should I pick as a fallback? =
 
@@ -136,6 +140,22 @@ If you would rather nobody signs in, for example when you build a site for a cli
 Meow Mailer is open source. The full source, including the React code used to build the admin interface, lives [on GitHub](https://github.com/jordymeow/meow-mailer).
 
 == Changelog ==
+
+= 0.3.8 (2026/12/06) =
+* Add: Routing by From address, so some emails can go through a second provider.
+* Add: Log Newsletters switch to keep bulk campaigns out of the log.
+* Add: Sending Speed setting, with a retry when the provider reports it is too busy.
+
+= 0.3.7 (2026/12/06) =
+* Add: Mailers: Custom headers like List-Unsubscribe are now sent to the API providers.
+* Fix: Mailers: Emails refused by a provider are resent without their custom headers.
+* Fix: Sending: Stray quotes and array recipients in addresses are handled, and Background Send is sturdier.
+
+= 0.3.6 (2026/12/06) =
+* Add: Importer: four more email providers supported.
+* Fix: Mailer: Force From is no longer overridden by wp_mail_from filters, and display names containing a comma no longer break To, Reply-To, Cc and Bcc.
+* Fix: Logs: emails no longer stay stuck as Pending.
+* Fix: SMTP2GO: silent refusals are now reported as errors.
 
 = 0.3.5 (2026/11/10) =
 * Add: Emailit as a mail provider, sending through its API.

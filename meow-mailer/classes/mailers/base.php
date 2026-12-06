@@ -214,12 +214,28 @@ abstract class Meow_MWMAIL_Mailers_Base {
   }
 
   protected static function split_address( $address ) {
-    $name = '';
-    if ( preg_match( '/(.*)<(.+)>/', $address, $m ) && count( $m ) === 3 ) {
-      $name    = trim( $m[1], ' "' );
-      $address = trim( $m[2] );
+    return Meow_MWMAIL_Modules_Mailer::parse_address( $address );
+  }
+
+  /**
+   * The headers to pass on to an API, as name => value. The ones every API builds
+   * from its own fields (From, To, Subject...) are left out, since most providers
+   * refuse a request that sets them twice. These are what newsletter plugins rely
+   * on (List-Unsubscribe, which Gmail and Yahoo require from bulk senders), and
+   * what other plugins add for their own tracking or threading.
+   */
+  protected function extra_headers( $email ) {
+    $reserved = [ 'from', 'to', 'cc', 'bcc', 'subject', 'reply-to', 'sender', 'return-path', 'date',
+      'message-id', 'mime-version', 'content-type', 'content-transfer-encoding' ];
+    $out = [];
+    foreach ( (array) ( $email['custom_headers'] ?? [] ) as $name => $value ) {
+      $name = trim( (string) $name );
+      if ( ! preg_match( '/^[A-Za-z0-9_-]+$/', $name ) || in_array( strtolower( $name ), $reserved, true ) ) {
+        continue;
+      }
+      $out[ $name ] = trim( str_replace( [ "\r", "\n" ], ' ', (string) $value ) );
     }
-    return [ trim( $address ), $name ];
+    return $out;
   }
 
   /**

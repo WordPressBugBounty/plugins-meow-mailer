@@ -11,7 +11,7 @@ class Meow_MWMAIL_Mailers_Postmark extends Meow_MWMAIL_Mailers_Base {
     }
 
     $payload = [
-      'From'          => $email['from_name'] ? sprintf( '%s <%s>', $email['from_name'], $email['from_email'] ) : $email['from_email'],
+      'From'          => Meow_MWMAIL_Modules_Mailer::format_address( $email['from_email'], $email['from_name'] ),
       'To'            => implode( ',', $email['to'] ),
       'Subject'       => $email['subject'],
       'MessageStream' => $this->opt( 'message_stream', 'outbound' ) ?: 'outbound',
@@ -39,6 +39,13 @@ class Meow_MWMAIL_Mailers_Postmark extends Meow_MWMAIL_Mailers_Base {
         }
         return $item;
       }, $files );
+    }
+
+    $headers = $this->extra_headers( $email );
+    if ( $headers ) {
+      $payload['Headers'] = array_map( function ( $name, $value ) {
+        return [ 'Name' => $name, 'Value' => $value ];
+      }, array_keys( $headers ), $headers );
     }
 
     $result = $this->http_post( 'https://api.postmarkapp.com/email', [
