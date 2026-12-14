@@ -2,7 +2,7 @@
 /*
 Plugin Name: Meow Mailer
 Description: Simple, reliable SMTP & email provider connector for WordPress, with a beautiful email log, offline mode, and one-click resend. Pick one provider, set it up once, and stop worrying about deliverability.
-Version: 0.3.9
+Version: 1.0.0
 Author: Jordy Meow
 Author URI: https://meowapps.com
 Text Domain: meow-mailer
@@ -19,7 +19,7 @@ http://www.gnu.org/licenses/gpl.html
 
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
-define( 'MWMAIL_VERSION', '0.3.9' );
+define( 'MWMAIL_VERSION', '1.0.0' );
 define( 'MWMAIL_PREFIX', 'mwmail' );
 define( 'MWMAIL_DOMAIN', 'meow-mailer' );
 define( 'MWMAIL_ENTRY', __FILE__ );
@@ -48,6 +48,12 @@ define( 'MWMAIL_LOG_COLUMNS', [
   'status'      => "VARCHAR(20) NOT NULL DEFAULT ''",
   'error'       => 'TEXT NOT NULL',
   'retries'     => 'SMALLINT(6) NOT NULL DEFAULT 0',
+  // What the provider reported after accepting the email, from its webhooks: the ID it
+  // gave the email (several, space separated, when it gives one per recipient), then
+  // delivered / bounced / complained, with the reason when there is one.
+  'message_id'    => "VARCHAR(255) NOT NULL DEFAULT ''",
+  'delivery'      => "VARCHAR(20) NOT NULL DEFAULT ''",
+  'delivery_note' => 'TEXT NULL',
 ] );
 
 require_once( MWMAIL_PATH . '/classes/init.php' );
